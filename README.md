@@ -81,6 +81,7 @@ UI on one origin. Local development continues to use the existing SQLite file.
    and seeds the restaurant and dish catalog if the database is empty. The Render
    service is configured for the Singapore region and serves the frontend and API over
    HTTPS.
+   Render deploys commits pushed to the GitHub `main` branch automatically.
 
 `TURSO_DATABASE_URL` is only used when set; otherwise Prisma uses local SQLite.
 `DATABASE_URL` remains the Prisma CLI/local development URL. No LLM API key is required.
