@@ -1,0 +1,15 @@
+{
+  "name": "twiggy-genie",
+  "private": true,
+  "workspaces": [
+    "apps/api",
+    "apps/web"
+  ],
+  "scripts": {
+    "dev:api": "npm run dev --workspace=@twiggy/api",
+    "dev:web": "npm run dev --workspace=@twiggy/web",
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "eval": "npm run eval --workspace=@twiggy/api"
+  }
+}

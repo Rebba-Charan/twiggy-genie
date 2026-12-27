@@ -1,0 +1,69 @@
+import { describe, expect, it } from 'vitest';
+import {
+  extractDishTerms,
+  isHinglishMessage,
+  isMealSuggestionRequest,
+  isOrderMemoryRequest,
+  matchesBiryaniRequest,
+  normalizeHinglishMessage,
+  requestedMealPeriod,
+  toHinglishReply,
+} from './agent.js';
+
+describe('biryani request matching', () => {
+  it('recognizes both common spellings of biryani', () => {
+    expect(matchesBiryaniRequest('chicken biryani for two', 'Chicken Biryani')).toBe(true);
+    expect(matchesBiryaniRequest('chicken biriyani for two', 'Chicken Biryani')).toBe(true);
+  });
+
+  it('does not substitute a vegetarian biryani for an explicit chicken request', () => {
+    expect(matchesBiryaniRequest('chicken biriyani', 'Vegetable Biryani')).toBe(false);
+  });
+
+  it('allows a vegetarian match when chicken was not requested', () => {
+    expect(matchesBiryaniRequest('biryani for two', 'Vegetable Biryani')).toBe(true);
+  });
+});
+
+describe('requested dish terms', () => {
+  it('normalizes common paneer spelling and keeps all requested items', () => {
+    expect(extractDishTerms('order naan and panner')).toEqual(['naan', 'paneer']);
+  });
+});
+
+describe('personalized suggestions and order memory requests', () => {
+  it('recognizes time-of-day suggestions and the requested meal period', () => {
+    expect(isMealSuggestionRequest('What should I eat for lunch?')).toBe(true);
+    expect(requestedMealPeriod('Suggest something for dinner')).toBe('dinner');
+    expect(requestedMealPeriod('Suggest something now')).toBeUndefined();
+    expect(isMealSuggestionRequest('Order chicken biryani')).toBe(false);
+  });
+
+  it('recognizes past-order memory requests without turning them into orders', () => {
+    expect(isOrderMemoryRequest('What is my usual from Meghana’s?')).toBe(true);
+    expect(isOrderMemoryRequest('Show my past orders')).toBe(true);
+    expect(isOrderMemoryRequest('Order paneer butter masala')).toBe(false);
+  });
+});
+
+describe('Hinglish chat input and replies', () => {
+  it('normalizes common spoken and typed Hinglish requests without changing dish names', () => {
+    expect(normalizeHinglishMessage('Mujhe paneer dosa chahiye')).toBe('order paneer dosa');
+    expect(normalizeHinglishMessage('cart se dosa hatao')).toBe('remove dosa from cart');
+    expect(normalizeHinglishMessage('हाँ')).toBe('yes');
+    expect(normalizeHinglishMessage('मुझे चिकन बिरयानी चाहिए')).toBe('order chicken biryani');
+    expect(normalizeHinglishMessage('कार्ट से पनीर हटाओ')).toBe('remove paneer from cart');
+    expect(normalizeHinglishMessage('cancel order')).toBe('cancel order');
+    expect(normalizeHinglishMessage('order cancel karo')).toBe('cancel order');
+    expect(normalizeHinglishMessage('haan mujhe dosa chahiye')).toBe('order dosa');
+  });
+
+  it('detects Hinglish and localizes key ordering responses', () => {
+    expect(isHinglishMessage('Mujhe dosa chahiye')).toBe(true);
+    expect(isHinglishMessage('Please order a dosa')).toBe(false);
+    expect(toHinglishReply('Order placed successfully. Order TG123 is PLACED; estimated ETA is 20 minutes.'))
+      .toContain('Order successfully place ho gaya.');
+    expect(toHinglishReply('Order placed successfully. Order TG123 is PLACED; estimated ETA is 20 minutes.'))
+      .toContain('Order TG123 ka status PLACED hai;');
+  });
+});

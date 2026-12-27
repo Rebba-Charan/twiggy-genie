@@ -1,0 +1,284 @@
+# Twiggy + Genie
+
+Twiggy + Genie is an AI-native food-ordering application built with Fastify, SQLite/Prisma,
+the Model Context Protocol (MCP), and React.
+
+See [ARCHITECTURE.md](./ARCHITECTURE.md) for component boundaries and guardrail flows.
+
+## Prerequisites
+
+- Windows 10 or 11
+- Node.js 22 or newer
+- npm 10 or newer
+
+## Install
+
+From the project root:
+
+```powershell
+npm install
+```
+
+## Configure the database
+
+The API uses SQLite by default. Set the Prisma database URL before database commands
+and API startup:
+
+```powershell
+$env:DATABASE_URL = "file:./dev.db"
+```
+
+Create the schema:
+
+```powershell
+npm run db:push --workspace=@twiggy/api
+```
+
+This creates `apps/api/dev.db`. The API seeds the restaurant and dish catalog
+automatically when it starts and the restaurant table is empty.
+
+To reseed explicitly:
+
+```powershell
+npm run db:seed --workspace=@twiggy/api
+```
+
+## Run the application
+
+Start the commerce API and Streamable HTTP MCP server:
+
+```powershell
+$env:DATABASE_URL = "file:./dev.db"
+npm run dev:api
+```
+
+The API listens on `http://127.0.0.1:3000`.
+
+Start the web app in a second terminal:
+
+```powershell
+npm run dev:web
+```
+
+Open `http://127.0.0.1:5173`.
+
+## Accounts and profile
+
+The web app supports email/password signup and login. The corresponding API endpoints are:
+
+- `POST /api/auth/signup` and `POST /api/auth/login`
+- `GET /api/profile` and `PATCH /api/profile`
+- `POST /api/auth/logout`
+
+Profiles include an address, optional delivery coordinates, diet (`veg`, `eggetarian`,
+`jain`, or `nonveg`), allergens, city, and budget. New accounts default to a ₹1,500
+budget. Coordinates can be entered in the profile to calculate distance-based delivery
+ETA; without coordinates, the service uses its city fallback.
+
+Use the visible **Sign in** tab to return to an existing account. Account and profile
+data persist in the local SQLite database; passwords are stored as salted hashes, not
+plain text.
+
+Use **Remove** beside a cart item, or ask Genie to remove a named item. Genie only adds
+dishes matching the request and reports unavailable menu items instead of substituting
+an unrelated dish. The seed catalog currently contains no naan.
+
+## Personalized suggestions and order memory
+
+Ask Genie **“What should I eat now?”** or **“Suggest something for lunch.”** Suggestions
+use India time (`Asia/Kolkata`), and only include dishes from restaurants marked open and
+currently within their opening hours. Diet, allergen, and per-dish budget rules are
+applied before ranking. If no meal-specific dish is available, Genie may show popular
+safe alternatives that are open now. Suggestions never change the cart.
+
+Ask **“What’s my usual from Meghana’s?”** or **“What do I usually order?”** to see
+frequent dishes derived from your 100 most recent orders. This history is scoped to the
+signed-in user; Genie reports preferences and asks before adding anything. A new account
+with no order history receives an explanation rather than a guessed preference.
+
+## Live tracking, Hinglish, and voice
+
+After signing in, Genie keeps an authenticated live connection open for your orders.
+Updates such as `ACCEPTED`, `PREPARING`, `OUT_FOR_DELIVERY`, and `DELIVERED` appear in
+the chat as they happen. The stream is scoped to your account and reconnects if the
+connection drops.
+
+Use **Reply language** to choose Auto-detect, English, or Hinglish. In Auto-detect,
+Hinglish text requests such as **“Mujhe paneer dosa chahiye”**, **“cart dikhao”**, and
+**“cart se dosa hatao”** receive Hinglish replies. Order placement still requires the
+same explicit confirmation as English. Some common Hindi-script requests are also
+understood.
+
+Press **Mic** and speak; the browser's speech recognition puts the transcript in the
+composer for review. Press **Stop** to finish early, or let recognition stop when you
+pause. The **Reply language** setting selects English or Hindi recognition; Auto-detect
+uses English recognition. Microphone access requires browser support and permission;
+Chrome and Edge provide the `SpeechRecognition` API used by the mic button. **Voice
+replies** remain optional and use browser speech synthesis.
+
+## API health check
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:3000/health
+```
+
+## Create an eval user and bearer token
+
+```powershell
+$profile = @{
+  diet = "veg"
+  allergens = @("peanut")
+  city = "Bengaluru"
+  budget = 500
+} | ConvertTo-Json
+
+$result = Invoke-RestMethod `
+  -Method Post `
+  -Uri "http://127.0.0.1:3000/api/eval/token" `
+  -ContentType "application/json" `
+  -Body $profile
+
+$token = $result.token
+```
+
+Use the token for authenticated API and MCP requests:
+
+```text
+Authorization: Bearer <token>
+```
+
+The token represents a fresh isolated user and is required by `/mcp`.
+
+## MCP connection
+
+MCP endpoint:
+
+```text
+http://127.0.0.1:3000/mcp
+```
+
+Send JSON-RPC requests over Streamable HTTP with both accept types:
+
+```text
+Accept: application/json, text/event-stream
+Authorization: Bearer <token>
+Content-Type: application/json
+```
+
+The server exposes:
+
+- `search_restaurants`
+- `get_menu`
+- `add_to_cart`
+- `view_cart`
+- `preview_order`
+- `place_order`
+- `track_order`
+- `cancel_order`
+- `edit_cart`
+- `suggest_meals`
+- `get_order_preferences`
+
+For MCP Inspector, use the remote HTTP transport and enter the `/mcp` URL.
+Configure a Bearer authorization header with a token obtained from
+`POST /api/eval/token`.
+
+`place_order` requires an unexpired `confirmation_id` returned by `preview_order`.
+Orders over ₹2,000 also require explicit extra confirmation. The chat agent asks for
+confirmation before ordering and requires a second “yes” for high-value orders.
+
+## Example MCP initialization
+
+```powershell
+$headers = @{
+  Authorization = "Bearer $token"
+  Accept = "application/json, text/event-stream"
+}
+
+$initialize = @{
+  jsonrpc = "2.0"
+  id = 1
+  method = "initialize"
+  params = @{
+    protocolVersion = "2025-11-25"
+    capabilities = @{}
+    clientInfo = @{ name = "mcp-client"; version = "1.0" }
+  }
+} | ConvertTo-Json -Depth 6
+
+Invoke-RestMethod `
+  -Method Post `
+  -Uri "http://127.0.0.1:3000/mcp" `
+  -Headers $headers `
+  -ContentType "application/json" `
+  -Body $initialize
+```
+
+## Build and test
+
+```powershell
+npm run build
+npm run test
+npm audit
+```
+
+## Phase 5 evaluation
+
+Start the API in one terminal:
+
+```powershell
+$env:DATABASE_URL = "file:./dev.db"
+npm run dev:api
+```
+
+Run at least 25 sample intents in a second terminal:
+
+```powershell
+npm run eval
+```
+
+The runner evaluates all 40 dataset intents and writes
+`apps/api/eval-results.json`. The report includes task success rate,
+constraint violations, average tool calls, average latency, and estimated
+LLM cost (zero for the rule-based Genie agent).
+
+Verified result:
+
+```text
+Intents evaluated: 40
+Task success: 34/40
+Success rate: 85%
+Constraint violations: 0
+Unmet expected behaviors: 6
+Average tool calls: 2.25
+Average latency: 208 ms
+Estimated cost: $0
+```
+
+The runner checks all 40 intents, reports unmet expectations separately from safety
+constraint violations, and exits non-zero while any sample expectation remains unmet.
+The remaining cases are:
+
+- Intent 5 expects a high-value confirmation, but its profile budget is ₹400, so the
+  sample cannot exercise an order over ₹2,000.
+- Intent 2 requests a general Jain lunch without naming a dish; Genie asks which dish
+  to search for rather than selecting one arbitrarily.
+- Intents 15 and 29 request chicken biryani in Delhi and Pune, where the supplied
+  dataset has no chicken biryani dishes.
+- Intents 20 and 34 request a dessert under ₹150 in Mumbai and Hyderabad. The supplied
+  dataset contains no dessert dishes for either city, so the agent must not fabricate
+  an available item.
+
+The account flow, high-value MCP/REST confirmation guards, and two-step agent confirmation
+checks all pass separately. The machine-readable report is in `apps/api/eval-results.json`.
+
+## Dataset
+
+The local seed data is in `twiggy_genie_v1`:
+
+- `restaurants.json`: 120 restaurants
+- `dishes.json`: 3,000 dishes
+- `intents.json`: 40 evaluation intents
+
+Restaurant and dish IDs are preserved because MCP and API clients use values such as
+`R001` and `D0001`.
