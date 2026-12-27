@@ -64,6 +64,8 @@ Open `http://127.0.0.1:5173`.
 
 ## Public demo deployment
 
+Live demo: [https://twiggy-genie-8kxe.onrender.com/](https://twiggy-genie-8kxe.onrender.com/)
+
 The app is configured for a single Render web service with a persistent Turso database.
 This keeps the Fastify API, MCP endpoint, SSE order tracking, and production-built React
 UI on one origin. Local development continues to use the existing SQLite file.
