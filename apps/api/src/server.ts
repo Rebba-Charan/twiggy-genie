@@ -1,8 +1,10 @@
 import Fastify, { type FastifyRequest } from 'fastify';
+import fastifyStatic from '@fastify/static';
 import cors from '@fastify/cors';
+import path from 'node:path';
 import { z } from 'zod';
-import { PrismaClient } from '@prisma/client';
 import { seedCatalog } from './seed.js';
+import { createPrismaClient, ensureTursoSchema } from './database.js';
 import {
   destinationForUser,
   dietAllows,
@@ -14,9 +16,16 @@ import { registerMcp } from './mcp.js';
 import { processAgentMessage, toHinglishReply } from './agent.js';
 import { createToken, hashPassword, hashToken, verifyPassword } from './auth.js';
 
-const prisma = new PrismaClient();
+const prisma = createPrismaClient();
+await ensureTursoSchema();
 const app = Fastify({ logger: true });
 await app.register(cors, { origin: true });
+if (process.env.SERVE_WEB === 'true' || process.env.NODE_ENV === 'production') {
+  await app.register(fastifyStatic, {
+    root: path.resolve(process.cwd(), 'apps/web/dist'),
+    prefix: '/',
+  });
+}
 
 const dietSchema = z.enum(['veg', 'jain', 'eggetarian', 'nonveg']);
 const profileSchema = z.object({
@@ -728,6 +737,6 @@ app.post('/api/chat', async (request, reply) => {
 
 const port = Number(process.env.PORT ?? 3000);
 const restaurantCount = await prisma.restaurant.count();
-if (restaurantCount === 0) await seedCatalog();
+if (restaurantCount === 0) await seedCatalog(prisma);
 
 await app.listen({ host: '0.0.0.0', port });

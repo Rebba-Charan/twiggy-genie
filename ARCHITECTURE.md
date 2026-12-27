@@ -6,7 +6,8 @@ Twiggy + Genie uses a three-layer architecture:
 
 1. A React web chat presents conversation, tool activity, and cart state.
 2. A Fastify application owns authentication, commerce, chat streaming, and MCP transport.
-3. SQLite through Prisma stores isolated users, the seeded catalog, carts, orders, and previews.
+3. Prisma stores isolated users, the seeded catalog, carts, orders, and previews in SQLite
+   locally or Turso's SQLite-compatible libSQL database in production.
 
 ```text
 React Web UI
@@ -26,7 +27,7 @@ Fastify Commerce/API
        MCP Tool Server
              |
              v
-       SQLite / Prisma
+       SQLite locally / Turso in production
 ```
 
 ## Components
@@ -48,6 +49,7 @@ The web application in `apps/web` provides:
 The Vite development server proxies `/api` to Fastify.
 The web client uses an authenticated fetch-based SSE stream for order updates so the
 bearer token is sent in an authorization header rather than in a URL.
+In production, Fastify also serves the built React app from the same origin.
 
 ### Commerce backend
 
@@ -64,6 +66,16 @@ The Fastify server in `apps/api/src/server.ts` is the source of truth for:
 SQLite and Prisma models in `apps/api/prisma/schema.prisma` represent users,
 allergens, restaurants, dishes, carts, cart items, orders, order items, and
 short-lived confirmation records.
+`apps/api/src/database.ts` selects the local Prisma SQLite driver unless
+`TURSO_DATABASE_URL` is configured. For a new Turso database, the API applies the
+checked-in initial SQLite schema and then seeds the catalog.
+
+### Deployment
+
+The repository includes a Render Blueprint for one Node web service. It builds the React
+frontend and API together and serves both from the same HTTPS origin. Render's filesystem
+is ephemeral, so production uses Turso for durable database state; the Turso auth token is
+provided only through the host's environment settings.
 
 ### MCP server
 

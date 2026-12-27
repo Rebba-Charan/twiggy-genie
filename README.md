@@ -21,7 +21,7 @@ npm install
 
 ## Configure the database
 
-The API uses SQLite by default. Set the Prisma database URL before database commands
+Local development uses SQLite. Set the Prisma database URL before database commands
 and API startup:
 
 ```powershell
@@ -62,6 +62,41 @@ npm run dev:web
 
 Open `http://127.0.0.1:5173`.
 
+## Public demo deployment
+
+The app is configured for a single Render web service with a persistent Turso database.
+This keeps the Fastify API, MCP endpoint, SSE order tracking, and production-built React
+UI on one origin. Local development continues to use the existing SQLite file.
+
+1. Create a free Turso database and generate a database auth token in the Turso dashboard.
+2. In Render, create a new Blueprint from
+   [the public GitHub repository](https://github.com/Rebba-Charan/twiggy-genie). Render
+   reads [`render.yaml`](./render.yaml) and configures the free web service.
+3. Set `TURSO_DATABASE_URL` to the database URL and `TURSO_AUTH_TOKEN` to the token in
+   Render's environment settings. Do not commit the token or paste it into source files.
+4. Deploy the service. On first start it creates the SQLite-compatible schema in Turso
+   and seeds the restaurant and dish catalog if the database is empty. The same Render
+   service serves the frontend and API over HTTPS.
+
+`TURSO_DATABASE_URL` is only used when set; otherwise Prisma uses local SQLite.
+`DATABASE_URL` remains the Prisma CLI/local development URL. No LLM API key is required.
+Voice input uses the browser's SpeechRecognition API; HTTPS is provided by Render.
+
+### Free-plan and maintenance notes
+
+- Render's free web service sleeps after 15 minutes without inbound traffic; the first
+  visit after sleeping can take about a minute to wake. Free services have no uptime SLA
+  and Render advises against using them for production workloads.
+- Render includes 750 free web-service hours per workspace per calendar month. The quota
+  is shared with other free services in the workspace.
+- Render's free filesystem is temporary, so all user accounts, carts, and orders are
+  stored in Turso, not on the Render instance.
+- Turso's free plan currently includes 5 GB storage, 500 million row reads, and 10 million
+  row writes per month. Check the provider dashboard for current limits and usage.
+- To keep the demo available through **31 January 2027**, keep the Render service and
+  Turso database; don't delete either. Push changes to `main` for Render to redeploy, and
+  check `https://<your-render-service>.onrender.com/health` after deployments.
+
 ## Accounts and profile
 
 The web app supports email/password signup and login. The corresponding API endpoints are:
@@ -76,8 +111,8 @@ budget. Coordinates can be entered in the profile to calculate distance-based de
 ETA; without coordinates, the service uses its city fallback.
 
 Use the visible **Sign in** tab to return to an existing account. Account and profile
-data persist in the local SQLite database; passwords are stored as salted hashes, not
-plain text.
+data persist in the local SQLite database or production Turso database; passwords are
+stored as salted hashes, not plain text.
 
 Use **Remove** beside a cart item, or ask Genie to remove a named item. Genie only adds
 dishes matching the request and reports unavailable menu items instead of substituting

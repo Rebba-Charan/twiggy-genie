@@ -42,7 +42,8 @@ export async function callMcpTool(
   name: string,
   args: Record<string, unknown>,
 ): Promise<{ call: ToolCall }> {
-  const baseUrl = process.env.MCP_URL ?? 'http://127.0.0.1:3000/mcp';
+  const baseUrl = process.env.MCP_URL ??
+    `http://127.0.0.1:${process.env.PORT ?? '3000'}/mcp`;
   const transport = new StreamableHTTPClientTransport(new URL(baseUrl), {
     requestInit: {
       headers: {

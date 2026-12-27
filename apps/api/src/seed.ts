@@ -3,8 +3,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PrismaClient } from '@prisma/client';
-
-const prisma = new PrismaClient();
+import { createPrismaClient, ensureTursoSchema } from './database.js';
 
 type RestaurantRow = {
   id: string;
@@ -33,7 +32,7 @@ type DishRow = {
   rating: number;
 };
 
-export async function seedCatalog() {
+export async function seedCatalog(prisma: PrismaClient) {
   const candidates = [
     path.resolve(process.cwd(), 'twiggy_genie_v1'),
     path.resolve(process.cwd(), '../../twiggy_genie_v1'),
@@ -103,7 +102,9 @@ const isMain = process.argv[1]
   : false;
 
 if (isMain) {
-  seedCatalog()
+  const prisma = createPrismaClient();
+  ensureTursoSchema()
+    .then(() => seedCatalog(prisma))
     .catch((error) => {
       console.error(error);
       process.exitCode = 1;
