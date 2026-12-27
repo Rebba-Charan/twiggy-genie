@@ -69,14 +69,16 @@ This keeps the Fastify API, MCP endpoint, SSE order tracking, and production-bui
 UI on one origin. Local development continues to use the existing SQLite file.
 
 1. Create a free Turso database and generate a database auth token in the Turso dashboard.
+   Choose Singapore as its primary location to keep it near the Render service.
 2. In Render, create a new Blueprint from
    [the public GitHub repository](https://github.com/Rebba-Charan/twiggy-genie). Render
    reads [`render.yaml`](./render.yaml) and configures the free web service.
 3. Set `TURSO_DATABASE_URL` to the database URL and `TURSO_AUTH_TOKEN` to the token in
    Render's environment settings. Do not commit the token or paste it into source files.
 4. Deploy the service. On first start it creates the SQLite-compatible schema in Turso
-   and seeds the restaurant and dish catalog if the database is empty. The same Render
-   service serves the frontend and API over HTTPS.
+   and seeds the restaurant and dish catalog if the database is empty. The Render
+   service is configured for the Singapore region and serves the frontend and API over
+   HTTPS.
 
 `TURSO_DATABASE_URL` is only used when set; otherwise Prisma uses local SQLite.
 `DATABASE_URL` remains the Prisma CLI/local development URL. No LLM API key is required.
