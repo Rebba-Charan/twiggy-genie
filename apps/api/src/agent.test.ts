@@ -6,7 +6,9 @@ import {
   isOrderMemoryRequest,
   matchesBiryaniRequest,
   normalizeHinglishMessage,
+  parsePersistedAgentState,
   requestedMealPeriod,
+  serializeAgentState,
   toHinglishReply,
 } from './agent.js';
 
@@ -65,5 +67,34 @@ describe('Hinglish chat input and replies', () => {
       .toContain('Order successfully place ho gaya.');
     expect(toHinglishReply('Order placed successfully. Order TG123 is PLACED; estimated ETA is 20 minutes.'))
       .toContain('Order TG123 ka status PLACED hai;');
+    expect(toHinglishReply('Your previous checkout needs a fresh confirmation.'))
+      .toContain('Aapke pichhle checkout ke liye nayi confirmation chahiye.');
+  });
+});
+
+describe('persisted conversation state', () => {
+  it('persists conversation context without storing the raw confirmation ID', () => {
+    const serialized = serializeAgentState({
+      pendingConfirmationId: 'short-lived-confirmation',
+      pendingExtraConfirmation: true,
+      extraConfirmationAsked: false,
+      lastDishId: 'D0001',
+      lastOrderId: 'O0001',
+      pendingPreview: true,
+    });
+
+    expect(serialized).not.toContain('short-lived-confirmation');
+    expect(parsePersistedAgentState(serialized)).toEqual({
+      pendingExtraConfirmation: true,
+      extraConfirmationAsked: false,
+      lastDishId: 'D0001',
+      lastOrderId: 'O0001',
+      pendingPreview: true,
+    });
+  });
+
+  it('rejects malformed persisted conversation state', () => {
+    expect(() => parsePersistedAgentState('not-json')).toThrow('invalid JSON');
+    expect(() => parsePersistedAgentState('{"pendingPreview":"yes"}')).toThrow('invalid shape');
   });
 });

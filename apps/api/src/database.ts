@@ -67,6 +67,14 @@ export async function ensureTursoSchema() {
       );
       await client.executeMultiple(orderStatusMigration);
     }
+
+    if (!tableNames.has('AgentConversation')) {
+      const agentConversationMigration = await readFile(
+        new URL('../prisma/migrations/00000000000002_agent_conversation_state/migration.sql', import.meta.url),
+        'utf8',
+      );
+      await client.executeMultiple(agentConversationMigration);
+    }
   } finally {
     await client.close();
   }

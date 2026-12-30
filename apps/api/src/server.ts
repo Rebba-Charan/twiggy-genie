@@ -656,7 +656,7 @@ app.post('/api/chat', async (request, reply) => {
   try {
     const authorization = request.headers.authorization!;
     const token = authorization.slice('Bearer '.length).trim();
-    const result = await processAgentMessage(token, body.message, (call) => {
+    const result = await processAgentMessage(prisma, user.id, token, body.message, (call) => {
       reply.raw.write(`data: ${JSON.stringify({ type: 'tool', call })}\n\n`);
     }, body.language);
     reply.raw.write(`data: ${JSON.stringify({ type: 'message', message: result.reply })}\n\n`);

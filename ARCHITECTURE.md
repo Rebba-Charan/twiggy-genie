@@ -116,7 +116,12 @@ MCP tool calls invoke the same Prisma-backed commerce state used by the REST API
   adding items automatically.
 - Normalizes common romanized and Hindi-script Hinglish requests and can return Hinglish
   replies.
-- Keeps no placement confirmation active after cancellation or placement.
+- Persists conversational context per user while keeping the raw confirmation ID in
+  process memory only.
+
+If the process restarts during checkout confirmation, the next affirmative message
+creates a fresh preview and asks for confirmation again. It never places an order using
+an absent or stale confirmation ID.
 
 The agent is rule-based in this implementation, so eval cost is zero.
 

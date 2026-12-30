@@ -228,7 +228,9 @@ Configure a Bearer authorization header with a token obtained from
 Orders over ₹2,000 also require explicit extra confirmation. The chat agent asks for
 confirmation before ordering and requires a second “yes” for high-value orders.
 The backend consumes each confirmation atomically with order creation, so concurrent
-REST and MCP submissions cannot place duplicate orders.
+REST and MCP submissions cannot place duplicate orders. Conversation context is
+persisted per user; if the API restarts while a checkout awaits confirmation, Genie
+creates a fresh preview and asks again rather than reusing an old confirmation.
 
 ## Example MCP initialization
 

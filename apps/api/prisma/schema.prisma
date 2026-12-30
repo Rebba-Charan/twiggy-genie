@@ -23,6 +23,7 @@ model User {
   cart         Cart?
   orders       Order[]
   confirmations OrderConfirmation[]
+  agentConversation AgentConversation?
   createdAt    DateTime             @default(now())
   updatedAt    DateTime             @updatedAt
 }
@@ -140,4 +141,11 @@ model OrderConfirmation {
   createdAt     DateTime @default(now())
 
   @@index([userId, expiresAt])
+}
+
+model AgentConversation {
+  userId    String   @id
+  stateJson String   @default("{}")
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 }

@@ -1,5 +1,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import type { PrismaClient } from '@prisma/client';
+import { z } from 'zod';
 
 type ToolCall = {
   name: string;
@@ -7,7 +9,7 @@ type ToolCall = {
   result: unknown;
 };
 
-type AgentState = {
+export type AgentState = {
   pendingConfirmationId?: string;
   pendingExtraConfirmation?: boolean;
   extraConfirmationAsked?: boolean;
@@ -16,12 +18,78 @@ type AgentState = {
   pendingPreview?: boolean;
 };
 
-const states = new Map<string, AgentState>();
+type PersistedAgentState = Omit<AgentState, 'pendingConfirmationId'>;
 
-export function getAgentState(token: string): AgentState {
-  const state = states.get(token) ?? {};
-  states.set(token, state);
+const persistedAgentStateSchema = z.object({
+  pendingExtraConfirmation: z.boolean().optional(),
+  extraConfirmationAsked: z.boolean().optional(),
+  lastDishId: z.string().optional(),
+  lastOrderId: z.string().optional(),
+  pendingPreview: z.boolean().optional(),
+}).strict();
+
+const pendingConfirmations = new Map<string, { id: string; expiresAt: number }>();
+
+export function serializeAgentState(state: AgentState): string {
+  return JSON.stringify({
+    pendingExtraConfirmation: state.pendingExtraConfirmation,
+    extraConfirmationAsked: state.extraConfirmationAsked,
+    lastDishId: state.lastDishId,
+    lastOrderId: state.lastOrderId,
+    pendingPreview: state.pendingPreview,
+  });
+}
+
+export function parsePersistedAgentState(serialized: string): PersistedAgentState {
+  let value: unknown;
+  try {
+    value = JSON.parse(serialized);
+  } catch {
+    throw new Error('Stored Genie conversation state is invalid JSON.');
+  }
+  const parsed = persistedAgentStateSchema.safeParse(value);
+  if (!parsed.success) {
+    throw new Error('Stored Genie conversation state has an invalid shape.');
+  }
+  return parsed.data;
+}
+
+async function loadAgentState(prisma: PrismaClient, userId: string): Promise<AgentState> {
+  const conversation = await prisma.agentConversation.findUnique({ where: { userId } });
+  const state: AgentState = conversation
+    ? parsePersistedAgentState(conversation.stateJson)
+    : {};
+  const pending = pendingConfirmations.get(userId);
+  if (pending && pending.expiresAt > Date.now()) {
+    state.pendingConfirmationId = pending.id;
+  } else {
+    pendingConfirmations.delete(userId);
+  }
   return state;
+}
+
+async function saveAgentState(
+  prisma: PrismaClient,
+  userId: string,
+  state: AgentState,
+): Promise<void> {
+  if (state.pendingConfirmationId) {
+    const pending = pendingConfirmations.get(userId);
+    if (pending?.id !== state.pendingConfirmationId) {
+      pendingConfirmations.set(userId, {
+        id: state.pendingConfirmationId,
+        expiresAt: Date.now() + 10 * 60 * 1000,
+      });
+    }
+  } else {
+    pendingConfirmations.delete(userId);
+  }
+
+  await prisma.agentConversation.upsert({
+    where: { userId },
+    create: { userId, stateJson: serializeAgentState(state) },
+    update: { stateJson: serializeAgentState(state) },
+  });
 }
 
 function parseToolText(result: Awaited<ReturnType<Client['callTool']>>): unknown {
@@ -212,6 +280,8 @@ export function toHinglishReply(message: string): string {
   const replacements: Array<[RegExp, string]> = [
     [/Order placed successfully\./gi, 'Order successfully place ho gaya.'],
     [/estimated ETA is/gi, 'estimated ETA hai'],
+    [/Your previous checkout needs a fresh confirmation\./gi,
+      'Aapke pichhle checkout ke liye nayi confirmation chahiye.'],
     [/This total is above ₹2,000\. Please confirm the high-value order by replying "yes" again\./gi,
       'Total ₹2,000 se zyada hai. High-value order confirm karne ke liye "haan" reply karein.'],
     [/Your cart has/gi, 'Aapke cart mein'],
@@ -252,16 +322,65 @@ export function toHinglishReply(message: string): string {
   );
 }
 
+async function previewForConfirmation(
+  token: string,
+  state: AgentState,
+  emitTool: (call: ToolCall) => void,
+  introduction = '',
+  cartChanged = true,
+): Promise<{ reply: string; cartChanged: boolean }> {
+  const preview = await callMcpTool(token, 'preview_order', {});
+  emitTool(preview.call);
+  const result = preview.call.result as Record<string, unknown>;
+  if (result.confirmation_id) {
+    state.pendingConfirmationId = String(result.confirmation_id);
+    state.pendingExtraConfirmation = result.extra_confirmation_required === true;
+    state.extraConfirmationAsked = false;
+    state.pendingPreview = true;
+    const extra = result.extra_confirmation_required
+      ? ' This total is above ₹2,000, so I need extra confirmation.'
+      : '';
+    const prefix = introduction ? `${introduction} ` : '';
+    return {
+      reply: `${prefix}Cart preview: ₹${result.total}, ETA ${result.eta_minutes} minutes.${extra} Reply "yes" to place the order or "no" to keep editing.`,
+      cartChanged,
+    };
+  }
+
+  state.pendingConfirmationId = undefined;
+  state.pendingPreview = false;
+  state.pendingExtraConfirmation = false;
+  state.extraConfirmationAsked = false;
+  return {
+    reply: String(result.error ?? 'I could not create a cart preview.'),
+    cartChanged: false,
+  };
+}
+
 async function processAgentMessageEnglish(
   token: string,
   message: string,
   emitTool: (call: ToolCall) => void,
+  state: AgentState,
 ): Promise<{ reply: string; cartChanged: boolean }> {
   const normalized = message.trim();
   const lower = normalized.toLowerCase();
   const dishTerms = extractDishTerms(normalized);
-  const state = getAgentState(token);
   let cartChanged = false;
+
+  if (
+    /^(yes|yep|confirm|place it|go ahead)\b/i.test(normalized) &&
+    state.pendingPreview &&
+    !state.pendingConfirmationId
+  ) {
+    return previewForConfirmation(
+      token,
+      state,
+      emitTool,
+      'Your previous checkout needs a fresh confirmation.',
+      false,
+    );
+  }
 
   if (/^(yes|yep|confirm|place it|go ahead)\b/i.test(normalized) && state.pendingConfirmationId) {
     if (state.pendingExtraConfirmation && !state.extraConfirmationAsked) {
@@ -288,6 +407,16 @@ async function processAgentMessageEnglish(
         reply: `Order placed successfully. Order ${result.order_id} is ${result.status}; estimated ETA is ${result.eta_minutes} minutes.`,
         cartChanged,
       };
+    }
+    if (/invalid or expired confirmation_id/i.test(String(result.error))) {
+      state.pendingConfirmationId = undefined;
+      return previewForConfirmation(
+        token,
+        state,
+        emitTool,
+        'Your previous checkout needs a fresh confirmation.',
+        false,
+      );
     }
     return { reply: String(result.error ?? 'I could not place the order.'), cartChanged };
   }
@@ -669,26 +798,7 @@ async function processAgentMessageEnglish(
       }
     }
 
-    const preview = await callMcpTool(token, 'preview_order', {});
-    emitTool(preview.call);
-    const result = preview.call.result as Record<string, unknown>;
-    if (result.confirmation_id) {
-      state.pendingConfirmationId = String(result.confirmation_id);
-      state.pendingExtraConfirmation = result.extra_confirmation_required === true;
-      state.extraConfirmationAsked = false;
-      state.pendingPreview = true;
-      const extra = result.extra_confirmation_required
-        ? ' This total is above ₹2,000, so I need extra confirmation.'
-        : '';
-      return {
-        reply: `Cart preview: ₹${result.total}, ETA ${result.eta_minutes} minutes.${extra} Reply "yes" to place the order or "no" to keep editing.`,
-        cartChanged: true,
-      };
-    }
-    return {
-      reply: String(result.error ?? 'I could not create a cart preview.'),
-      cartChanged,
-    };
+    return previewForConfirmation(token, state, emitTool, '', true);
   }
 
   const search = await callMcpTool(token, 'search_restaurants', {
@@ -703,13 +813,17 @@ async function processAgentMessageEnglish(
 }
 
 export async function processAgentMessage(
+  prisma: PrismaClient,
+  userId: string,
   token: string,
   message: string,
   emitTool: (call: ToolCall) => void,
   language?: 'en' | 'hinglish',
 ): Promise<{ reply: string; cartChanged: boolean }> {
   const normalized = normalizeHinglishMessage(message);
-  const result = await processAgentMessageEnglish(token, normalized, emitTool);
+  const state = await loadAgentState(prisma, userId);
+  const result = await processAgentMessageEnglish(token, normalized, emitTool, state)
+    .finally(() => saveAgentState(prisma, userId, state));
   const responseLanguage = language ?? (isHinglishMessage(message) ? 'hinglish' : 'en');
   return responseLanguage === 'hinglish'
     ? { ...result, reply: toHinglishReply(result.reply) }
