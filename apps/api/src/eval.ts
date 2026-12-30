@@ -433,6 +433,94 @@ async function checkConcurrentConfirmation() {
   };
 }
 
+async function checkOrderStatusScheduler() {
+  const token = await createToken({
+    diet: 'veg',
+    allergens: [],
+    city: 'Bengaluru',
+  });
+  const headers = {
+    Authorization: `Bearer ${token}`,
+    'Content-Type': 'application/json',
+  };
+  const added = await request(`${baseUrl}/api/cart/items`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ dish_id: 'D0001', quantity: 1 }),
+  });
+  if (added.status !== 200) return false;
+
+  const preview = await request(`${baseUrl}/api/orders/preview`, {
+    method: 'POST',
+    headers,
+    body: '{}',
+  });
+  if (preview.status !== 200) return false;
+  const placed = await request(`${baseUrl}/api/orders`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      confirmation_id: (preview.body as { confirmation_id: string }).confirmation_id,
+    }),
+  });
+  if (placed.status !== 201) return false;
+
+  await new Promise((resolve) => setTimeout(resolve, 7000));
+  const order = await request(
+    `${baseUrl}/api/orders/${(placed.body as { order_id: string }).order_id}`,
+    { headers: { Authorization: `Bearer ${token}` } },
+  );
+  return order.status === 200 &&
+    (order.body as { status?: string }).status !== 'PLACED';
+}
+
+async function checkCancelledOrderDoesNotAdvance() {
+  const token = await createToken({
+    diet: 'veg',
+    allergens: [],
+    city: 'Bengaluru',
+  });
+  const headers = {
+    Authorization: `Bearer ${token}`,
+    'Content-Type': 'application/json',
+  };
+  const added = await request(`${baseUrl}/api/cart/items`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ dish_id: 'D0001', quantity: 1 }),
+  });
+  if (added.status !== 200) return false;
+  const preview = await request(`${baseUrl}/api/orders/preview`, {
+    method: 'POST',
+    headers,
+    body: '{}',
+  });
+  if (preview.status !== 200) return false;
+  const placed = await request(`${baseUrl}/api/orders`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      confirmation_id: (preview.body as { confirmation_id: string }).confirmation_id,
+    }),
+  });
+  if (placed.status !== 201) return false;
+
+  const orderId = (placed.body as { order_id: string }).order_id;
+  const cancelled = await request(`${baseUrl}/api/orders/${orderId}/cancel`, {
+    method: 'POST',
+    headers,
+    body: '{}',
+  });
+  if (cancelled.status !== 200) return false;
+
+  await new Promise((resolve) => setTimeout(resolve, 6000));
+  const order = await request(`${baseUrl}/api/orders/${orderId}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return order.status === 200 &&
+    (order.body as { status?: string }).status === 'CANCELLED';
+}
+
 async function main() {
   const health = await request(`${baseUrl}/health`);
   if (health.status !== 200) throw new Error(`API is not reachable at ${baseUrl}`);
@@ -459,6 +547,8 @@ async function main() {
   const highValueConfirmationPassed = await checkHighValueConfirmation();
   const agentDoubleConfirmationPassed = await checkAgentDoubleConfirmation();
   const concurrentConfirmation = await checkConcurrentConfirmation();
+  const orderStatusSchedulerPassed = await checkOrderStatusScheduler();
+  const cancelledOrderDoesNotAdvance = await checkCancelledOrderDoesNotAdvance();
   const successCount = rows.filter((row) => row.task_success).length;
   const violations = rows.reduce((sum, row) => sum + row.constraint_violations.length, 0);
   const report = {
@@ -475,6 +565,8 @@ async function main() {
       high_value_confirmation_guardrail: highValueConfirmationPassed,
       agent_requires_two_confirmations_over_2000: agentDoubleConfirmationPassed,
       concurrent_confirmation_is_single_use: concurrentConfirmation,
+      order_status_scheduler_advances_due_orders: orderStatusSchedulerPassed,
+      cancelled_orders_do_not_advance: cancelledOrderDoesNotAdvance,
     },
     rows,
   };
@@ -489,6 +581,8 @@ async function main() {
     !agentDoubleConfirmationPassed ||
     !concurrentConfirmation.rest ||
     !concurrentConfirmation.mcp ||
+    !orderStatusSchedulerPassed ||
+    !cancelledOrderDoesNotAdvance ||
     violations > 0 ||
     successCount < rows.length
   ) {

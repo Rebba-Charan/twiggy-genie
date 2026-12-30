@@ -16,6 +16,7 @@ import { registerMcp } from './mcp.js';
 import { processAgentMessage, toHinglishReply } from './agent.js';
 import { createToken, hashPassword, hashToken, verifyPassword } from './auth.js';
 import { placeOrder } from './orders.js';
+import { advanceDueOrders } from './order-worker.js';
 
 const prisma = createPrismaClient();
 await ensureTursoSchema();
@@ -486,16 +487,6 @@ app.post('/api/orders/preview', async (request, reply) => {
   });
 });
 
-async function advanceOrder(orderId: string) {
-  const stages = ['ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED'] as const;
-  for (let index = 0; index < stages.length; index += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 5000));
-    const order = await prisma.order.findUnique({ where: { id: orderId } });
-    if (!order || order.status === 'CANCELLED' || order.status === 'DELIVERED') return;
-    await prisma.order.update({ where: { id: orderId }, data: { status: stages[index] } });
-  }
-}
-
 app.post('/api/orders', async (request, reply) => {
   const user = await requireUser(request);
   const body = z.object({
@@ -509,7 +500,6 @@ app.post('/api/orders', async (request, reply) => {
     body.extra_confirmation,
   );
   if (!result.ok) return reply.status(result.status).send({ error: result.error });
-  void advanceOrder(result.order_id);
   return reply.status(201).send({
     order_id: result.order_id,
     status: result.status,
@@ -548,7 +538,17 @@ app.post('/api/orders/:orderId/cancel', async (request, reply) => {
   if (order.status === 'DELIVERED' || order.status === 'CANCELLED') {
     return reply.status(409).send({ error: `Order cannot be cancelled from ${order.status}` });
   }
-  await prisma.order.update({ where: { id: order.id }, data: { status: 'CANCELLED' } });
+  const cancelled = await prisma.order.updateMany({
+    where: {
+      id: order.id,
+      userId: user.id,
+      status: { notIn: ['DELIVERED', 'CANCELLED'] },
+    },
+    data: { status: 'CANCELLED', nextStatusAt: null },
+  });
+  if (cancelled.count !== 1) {
+    return reply.status(409).send({ error: 'Order is no longer cancellable' });
+  }
   return { order_id: order.id, status: 'CANCELLED' };
 });
 
@@ -673,5 +673,26 @@ app.post('/api/chat', async (request, reply) => {
 const port = Number(process.env.PORT ?? 3000);
 const restaurantCount = await prisma.restaurant.count();
 if (restaurantCount === 0) await seedCatalog(prisma);
+
+let orderWorkerRunning = false;
+const pollDueOrderStatuses = async () => {
+  if (orderWorkerRunning) return;
+  orderWorkerRunning = true;
+  try {
+    await advanceDueOrders(prisma);
+  } catch (error) {
+    app.log.error({ err: error }, 'Order status worker failed');
+  } finally {
+    orderWorkerRunning = false;
+  }
+};
+const orderStatusWorker = setInterval(() => {
+  void pollDueOrderStatuses();
+}, 1000);
+orderStatusWorker.unref();
+app.addHook('onClose', async () => {
+  clearInterval(orderStatusWorker);
+});
+void pollDueOrderStatuses();
 
 await app.listen({ host: '0.0.0.0', port });

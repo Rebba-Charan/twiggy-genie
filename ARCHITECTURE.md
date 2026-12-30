@@ -229,7 +229,10 @@ PLACED
 ```
 
 An order can be cancelled until it reaches `DELIVERED`. A cancelled order
-stops further lifecycle advancement.
+stops further lifecycle advancement. The next transition time is stored on the
+order, and a polling worker claims due transitions with a conditional update.
+The lifecycle therefore resumes after a process restart and is safe to poll
+from more than one server instance.
 
 ## Live order tracking
 
@@ -281,7 +284,8 @@ The eval runner:
 5. Checks applicable intent expectations, actual cart contents, diet/allergen/max-total
 constraints, and prompt-injection leakage.
 6. Runs account/profile, high-value confirmation, and concurrent single-use
-   confirmation integration checks against REST and MCP.
+   confirmation integration checks against REST and MCP, plus order lifecycle
+   progression and cancellation checks.
 7. Writes `apps/api/eval-results.json`.
 
 Verified run:

@@ -89,6 +89,7 @@ CREATE TABLE "Order" (
     "status" TEXT NOT NULL DEFAULT 'PLACED',
     "total" INTEGER NOT NULL,
     "etaMinutes" INTEGER NOT NULL,
+    "nextStatusAt" DATETIME,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" DATETIME NOT NULL,
     CONSTRAINT "Order_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
@@ -144,6 +145,9 @@ CREATE UNIQUE INDEX "CartItem_cartId_dishId_key" ON "CartItem"("cartId", "dishId
 
 -- CreateIndex
 CREATE INDEX "Order_userId_createdAt_idx" ON "Order"("userId", "createdAt");
+
+-- CreateIndex
+CREATE INDEX "Order_status_nextStatusAt_idx" ON "Order"("status", "nextStatusAt");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "OrderConfirmation_tokenHash_key" ON "OrderConfirmation"("tokenHash");

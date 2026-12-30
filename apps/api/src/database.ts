@@ -44,16 +44,29 @@ export async function ensureTursoSchema() {
     );
     const tableNames = new Set(result.rows.map((row) => String(row.name)));
     const existingRequiredTables = requiredTables.filter((name) => tableNames.has(name));
-    if (existingRequiredTables.length === requiredTables.length) return;
-    if (existingRequiredTables.length > 0) {
+    if (
+      existingRequiredTables.length > 0 &&
+      existingRequiredTables.length < requiredTables.length
+    ) {
       throw new Error('Turso database contains an incomplete Twiggy schema.');
     }
 
-    const migration = await readFile(
-      new URL('../prisma/migrations/00000000000000_init/migration.sql', import.meta.url),
-      'utf8',
-    );
-    await client.executeMultiple(migration);
+    if (existingRequiredTables.length === 0) {
+      const initialMigration = await readFile(
+        new URL('../prisma/migrations/00000000000000_init/migration.sql', import.meta.url),
+        'utf8',
+      );
+      await client.executeMultiple(initialMigration);
+    }
+
+    const orderColumns = await client.execute('PRAGMA table_info("Order")');
+    if (!orderColumns.rows.some((row) => String(row.name) === 'nextStatusAt')) {
+      const orderStatusMigration = await readFile(
+        new URL('../prisma/migrations/00000000000001_order_status_schedule/migration.sql', import.meta.url),
+        'utf8',
+      );
+      await client.executeMultiple(orderStatusMigration);
+    }
   } finally {
     await client.close();
   }

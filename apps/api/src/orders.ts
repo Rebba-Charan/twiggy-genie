@@ -171,6 +171,7 @@ export async function placeOrder(
         status: 'PLACED',
         total,
         etaMinutes,
+        nextStatusAt: new Date(Date.now() + 5000),
         items: {
           create: items.map((item) => ({
             dishId: item.dishId,

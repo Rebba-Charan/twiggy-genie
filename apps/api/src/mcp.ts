@@ -531,15 +531,6 @@ export function registerMcp(app: FastifyInstance, prisma: PrismaClient) {
         extra_confirmation,
       );
       if (!result.ok) return textResult({ error: result.error });
-      void (async () => {
-        const stages = ['ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED'] as const;
-        for (const stage of stages) {
-          await new Promise((resolve) => setTimeout(resolve, 5000));
-          const latest = await prisma.order.findUnique({ where: { id: result.order_id } });
-          if (!latest || latest.status === 'CANCELLED' || latest.status === 'DELIVERED') return;
-          await prisma.order.update({ where: { id: result.order_id }, data: { status: stage } });
-        }
-      })();
       return textResult({
         order_id: result.order_id,
         status: result.status,
@@ -645,7 +636,17 @@ export function registerMcp(app: FastifyInstance, prisma: PrismaClient) {
       if (order.status === 'DELIVERED' || order.status === 'CANCELLED') {
         return textResult({ error: `Order cannot be cancelled from ${order.status}` });
       }
-      await prisma.order.update({ where: { id: order.id }, data: { status: 'CANCELLED' } });
+      const cancelled = await prisma.order.updateMany({
+        where: {
+          id: order.id,
+          userId: user.id,
+          status: { notIn: ['DELIVERED', 'CANCELLED'] },
+        },
+        data: { status: 'CANCELLED', nextStatusAt: null },
+      });
+      if (cancelled.count !== 1) {
+        return textResult({ error: 'Order is no longer cancellable' });
+      }
       return textResult({ order_id: order.id, status: 'CANCELLED' });
     });
 

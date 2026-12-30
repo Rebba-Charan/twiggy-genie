@@ -141,7 +141,8 @@ with no order history receives an explanation rather than a guessed preference.
 After signing in, Genie keeps an authenticated live connection open for your orders.
 Updates such as `ACCEPTED`, `PREPARING`, `OUT_FOR_DELIVERY`, and `DELIVERED` appear in
 the chat as they happen. The stream is scoped to your account and reconnects if the
-connection drops.
+connection drops. The simulator stores each order's next transition time in the
+database, so pending status updates resume after an API restart.
 
 Use **Reply language** to choose Auto-detect, English, or Hinglish. In Auto-detect,
 Hinglish text requests such as **“Mujhe paneer dosa chahiye”**, **“cart dikhao”**, and

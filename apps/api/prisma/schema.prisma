@@ -103,17 +103,19 @@ model CartItem {
 }
 
 model Order {
-  id         String      @id @default(cuid())
-  userId     String
-  status     String      @default("PLACED")
-  total      Int
-  etaMinutes Int
-  user       User        @relation(fields: [userId], references: [id])
-  items      OrderItem[]
-  createdAt  DateTime    @default(now())
-  updatedAt  DateTime    @updatedAt
+  id           String      @id @default(cuid())
+  userId       String
+  status       String      @default("PLACED")
+  total        Int
+  etaMinutes   Int
+  nextStatusAt DateTime?
+  user         User        @relation(fields: [userId], references: [id])
+  items        OrderItem[]
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
 
   @@index([userId, createdAt])
+  @@index([status, nextStatusAt])
 }
 
 model OrderItem {
