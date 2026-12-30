@@ -205,6 +205,11 @@ The confirmation stores a hash and a JSON snapshot of the cart.
 - The cart snapshot is unchanged.
 - A total above ₹2,000 has explicit extra confirmation.
 
+Placement claims the confirmation with a conditional update inside a database
+transaction. The claim, order creation, and cart clearing commit together, so a
+confirmation submitted concurrently through REST and MCP can create at most one
+order.
+
 ### Prompt-injection sanitization
 
 Restaurant descriptions are treated as untrusted data. The backend strips
@@ -275,7 +280,8 @@ The eval runner:
 4. Counts MCP tool calls and request latency.
 5. Checks applicable intent expectations, actual cart contents, diet/allergen/max-total
 constraints, and prompt-injection leakage.
-6. Runs account/profile and high-value confirmation integration checks.
+6. Runs account/profile, high-value confirmation, and concurrent single-use
+   confirmation integration checks against REST and MCP.
 7. Writes `apps/api/eval-results.json`.
 
 Verified run:

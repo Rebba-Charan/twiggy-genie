@@ -15,6 +15,7 @@ import {
 import { registerMcp } from './mcp.js';
 import { processAgentMessage, toHinglishReply } from './agent.js';
 import { createToken, hashPassword, hashToken, verifyPassword } from './auth.js';
+import { placeOrder } from './orders.js';
 
 const prisma = createPrismaClient();
 await ensureTursoSchema();
@@ -501,85 +502,19 @@ app.post('/api/orders', async (request, reply) => {
     confirmation_id: z.string().min(1),
     extra_confirmation: z.boolean().optional(),
   }).parse(request.body);
-  const confirmation = await prisma.orderConfirmation.findUnique({
-    where: { tokenHash: hashToken(body.confirmation_id) },
-  });
-  if (
-    !confirmation ||
-    confirmation.userId !== user.id ||
-    confirmation.consumedAt ||
-    confirmation.expiresAt <= new Date()
-  ) {
-    return reply.status(400).send({ error: 'Invalid or expired confirmation_id' });
-  }
-
-  const cart = await prisma.cart.findUnique({
-    where: { userId: user.id },
-    include: { items: { include: { dish: { include: { restaurant: true, allergens: true } } } } },
-  });
-  const items = cart?.items ?? [];
-  if (!items.length) return reply.status(400).send({ error: 'Cart is empty' });
-  const snapshot = JSON.stringify(items.map((item) => ({ dish_id: item.dish.id, quantity: item.quantity })));
-  if (snapshot !== confirmation.cartSnapshot) {
-    return reply.status(409).send({ error: 'Cart changed after preview; preview again' });
-  }
-
-  const total = items.reduce((sum, item) => sum + item.dish.price * item.quantity, 0);
-  if (user.budget && total > user.budget) {
-    return reply.status(422).send({ error: 'Cart total exceeds your budget' });
-  }
-  if (total > 2000 && body.extra_confirmation !== true) {
-    return reply.status(409).send({ error: 'Extra confirmation required for totals above ₹2,000' });
-  }
-  const allergens = new Set(user.allergens.map((entry) => entry.allergen));
-  for (const item of items) {
-    if (!dietAllows(user.diet as Diet, item.dish)) {
-      return reply.status(422).send({ error: `Dish ${item.dish.id} violates your diet preference` });
-    }
-    const blocked = item.dish.allergens.find((entry) => allergens.has(entry.allergen));
-    if (blocked) return reply.status(422).send({ error: `Dish ${item.dish.id} contains allergen: ${blocked.allergen}` });
-  }
-  const destination = await destinationForUser(
+  const result = await placeOrder(
     prisma,
-    user.city,
-    user.address,
-    user.latitude,
-    user.longitude,
+    user.id,
+    body.confirmation_id,
+    body.extra_confirmation,
   );
-  let etaMinutes = 0;
-  for (const item of items) {
-    if (!item.dish.restaurant.isOpen) return reply.status(409).send({ error: 'Restaurant is closed' });
-    const travel = haversineMinutes(item.dish.restaurant.lat, item.dish.restaurant.lng, destination.lat, destination.lng);
-    etaMinutes = Math.max(etaMinutes, travel + item.dish.prepMinutes);
-  }
-
-  const order = await prisma.order.create({
-    data: {
-      userId: user.id,
-      status: 'PLACED',
-      total,
-      etaMinutes,
-      items: {
-        create: items.map((item) => ({
-          dishId: item.dish.id,
-          name: item.dish.name,
-          unitPrice: item.dish.price,
-          quantity: item.quantity,
-        })),
-      },
-    },
-  });
-  await prisma.orderConfirmation.update({
-    where: { id: confirmation.id },
-    data: { consumedAt: new Date() },
-  });
-  await prisma.cartItem.deleteMany({ where: { cartId: cart!.id } });
-  void advanceOrder(order.id);
+  if (!result.ok) return reply.status(result.status).send({ error: result.error });
+  void advanceOrder(result.order_id);
   return reply.status(201).send({
-    order_id: order.id,
-    status: order.status,
-    total,
-    eta_minutes: etaMinutes,
+    order_id: result.order_id,
+    status: result.status,
+    total: result.total,
+    eta_minutes: result.eta_minutes,
   });
 });
 

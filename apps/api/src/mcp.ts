@@ -4,6 +4,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import * as z from 'zod/v4';
 import type { PrismaClient } from '@prisma/client';
 import { createToken, hashToken } from './auth.js';
+import { placeOrder } from './orders.js';
 import {
   destinationForUser,
   dietAllows,
@@ -523,88 +524,27 @@ export function registerMcp(app: FastifyInstance, prisma: PrismaClient) {
         extra_confirmation: z.boolean().optional(),
       },
     }, async ({ confirmation_id, extra_confirmation }) => {
-      const confirmation = await prisma.orderConfirmation.findUnique({
-        where: { tokenHash: hashToken(confirmation_id) },
-      });
-      if (
-        !confirmation ||
-        confirmation.userId !== user.id ||
-        confirmation.consumedAt ||
-        confirmation.expiresAt <= new Date()
-      ) {
-        return textResult({ error: 'Invalid or expired confirmation_id' });
-      }
-      const cart = await prisma.cart.findUnique({
-        where: { userId: user.id },
-        include: { items: { include: { dish: { include: { restaurant: true, allergens: true } } } } },
-      });
-      const items = cart?.items ?? [];
-      if (!items.length) return textResult({ error: 'Cart is empty' });
-      const snapshot = JSON.stringify(items
-        .map((item) => ({ dish_id: item.dish.id, quantity: item.quantity }))
-        .sort((a, b) => a.dish_id.localeCompare(b.dish_id)));
-      if (snapshot !== confirmation.cartSnapshot) {
-        return textResult({ error: 'Cart changed after preview; preview again' });
-      }
-      const total = items.reduce((sum, item) => sum + item.dish.price * item.quantity, 0);
-      if (total > 2000 && extra_confirmation !== true) {
-        return textResult({ error: 'Extra confirmation required for totals above ₹2,000' });
-      }
-      const destination = await destinationForUser(
+      const result = await placeOrder(
         prisma,
-        user.city,
-        user.address,
-        user.latitude,
-        user.longitude,
+        user.id,
+        confirmation_id,
+        extra_confirmation,
       );
-      let etaMinutes = 0;
-      for (const item of items) {
-        if (!item.dish.restaurant.isOpen) return textResult({ error: 'Restaurant is closed' });
-        etaMinutes = Math.max(
-          etaMinutes,
-          haversineMinutes(
-            item.dish.restaurant.lat,
-            item.dish.restaurant.lng,
-            destination.lat,
-            destination.lng,
-          ) + item.dish.prepMinutes,
-        );
-      }
-      const order = await prisma.order.create({
-        data: {
-          userId: user.id,
-          status: 'PLACED',
-          total,
-          etaMinutes,
-          items: {
-            create: items.map((item) => ({
-              dishId: item.dish.id,
-              name: item.dish.name,
-              unitPrice: item.dish.price,
-              quantity: item.quantity,
-            })),
-          },
-        },
-      });
-      await prisma.orderConfirmation.update({
-        where: { id: confirmation.id },
-        data: { consumedAt: new Date() },
-      });
-      await prisma.cartItem.deleteMany({ where: { cartId: cart!.id } });
+      if (!result.ok) return textResult({ error: result.error });
       void (async () => {
         const stages = ['ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED'] as const;
         for (const stage of stages) {
           await new Promise((resolve) => setTimeout(resolve, 5000));
-          const latest = await prisma.order.findUnique({ where: { id: order.id } });
+          const latest = await prisma.order.findUnique({ where: { id: result.order_id } });
           if (!latest || latest.status === 'CANCELLED' || latest.status === 'DELIVERED') return;
-          await prisma.order.update({ where: { id: order.id }, data: { status: stage } });
+          await prisma.order.update({ where: { id: result.order_id }, data: { status: stage } });
         }
       })();
       return textResult({
-        order_id: order.id,
-        status: order.status,
-        total,
-        eta_minutes: etaMinutes,
+        order_id: result.order_id,
+        status: result.status,
+        total: result.total,
+        eta_minutes: result.eta_minutes,
       });
     });
 

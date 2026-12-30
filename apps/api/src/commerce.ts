@@ -153,7 +153,7 @@ export function parseCoordinates(address?: string | null): { lat: number; lng: n
 }
 
 export async function destinationForUser(
-  prisma: PrismaClient,
+  prisma: Pick<PrismaClient, 'restaurant'>,
   city: string,
   address?: string | null,
   latitude?: number | null,

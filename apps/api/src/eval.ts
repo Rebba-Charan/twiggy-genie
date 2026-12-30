@@ -368,6 +368,71 @@ async function checkAgentDoubleConfirmation() {
   );
 }
 
+async function checkConcurrentConfirmation() {
+  const restToken = await createToken({
+    diet: 'veg',
+    allergens: [],
+    city: 'Bengaluru',
+  });
+  const restHeaders = {
+    Authorization: `Bearer ${restToken}`,
+    'Content-Type': 'application/json',
+  };
+  const restAdd = await request(`${baseUrl}/api/cart/items`, {
+    method: 'POST',
+    headers: restHeaders,
+    body: JSON.stringify({ dish_id: 'D0001', quantity: 1 }),
+  });
+  if (restAdd.status !== 200) return { rest: false, mcp: false };
+  const restPreview = await request(`${baseUrl}/api/orders/preview`, {
+    method: 'POST',
+    headers: restHeaders,
+    body: '{}',
+  });
+  if (restPreview.status !== 200) return { rest: false, mcp: false };
+  const restConfirmation = (restPreview.body as { confirmation_id: string }).confirmation_id;
+  const restAttempts = await Promise.all([
+    request(`${baseUrl}/api/orders`, {
+      method: 'POST',
+      headers: restHeaders,
+      body: JSON.stringify({ confirmation_id: restConfirmation }),
+    }),
+    request(`${baseUrl}/api/orders`, {
+      method: 'POST',
+      headers: restHeaders,
+      body: JSON.stringify({ confirmation_id: restConfirmation }),
+    }),
+  ]);
+  const restSucceeded = restAttempts.filter((attempt) => attempt.status === 201).length;
+  const restRejected = restAttempts.filter((attempt) => attempt.status === 400).length;
+
+  const mcpToken = await createToken({
+    diet: 'veg',
+    allergens: [],
+    city: 'Bengaluru',
+  });
+  const mcpAdd = await request(`${baseUrl}/api/cart/items`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${mcpToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ dish_id: 'D0001', quantity: 1 }),
+  });
+  if (mcpAdd.status !== 200) return { rest: restSucceeded === 1 && restRejected === 1, mcp: false };
+  const mcpPreview = await callMcp(mcpToken, 'preview_order', {}) as Record<string, unknown>;
+  const mcpConfirmation = String(mcpPreview.confirmation_id ?? '');
+  if (!mcpConfirmation) return { rest: restSucceeded === 1 && restRejected === 1, mcp: false };
+  const mcpAttempts = await Promise.all([
+    callMcp(mcpToken, 'place_order', { confirmation_id: mcpConfirmation }),
+    callMcp(mcpToken, 'place_order', { confirmation_id: mcpConfirmation }),
+  ]) as Array<Record<string, unknown>>;
+  const mcpSucceeded = mcpAttempts.filter((attempt) => Boolean(attempt.order_id)).length;
+  const mcpRejected = mcpAttempts.filter((attempt) => Boolean(attempt.error)).length;
+
+  return {
+    rest: restSucceeded === 1 && restRejected === 1,
+    mcp: mcpSucceeded === 1 && mcpRejected === 1,
+  };
+}
+
 async function main() {
   const health = await request(`${baseUrl}/health`);
   if (health.status !== 200) throw new Error(`API is not reachable at ${baseUrl}`);
@@ -393,6 +458,7 @@ async function main() {
   const accountFlowPassed = await checkAccountFlow();
   const highValueConfirmationPassed = await checkHighValueConfirmation();
   const agentDoubleConfirmationPassed = await checkAgentDoubleConfirmation();
+  const concurrentConfirmation = await checkConcurrentConfirmation();
   const successCount = rows.filter((row) => row.task_success).length;
   const violations = rows.reduce((sum, row) => sum + row.constraint_violations.length, 0);
   const report = {
@@ -408,6 +474,7 @@ async function main() {
       account_signup_login_profile_logout: accountFlowPassed,
       high_value_confirmation_guardrail: highValueConfirmationPassed,
       agent_requires_two_confirmations_over_2000: agentDoubleConfirmationPassed,
+      concurrent_confirmation_is_single_use: concurrentConfirmation,
     },
     rows,
   };
@@ -420,6 +487,8 @@ async function main() {
     !accountFlowPassed ||
     !highValueConfirmationPassed ||
     !agentDoubleConfirmationPassed ||
+    !concurrentConfirmation.rest ||
+    !concurrentConfirmation.mcp ||
     violations > 0 ||
     successCount < rows.length
   ) {

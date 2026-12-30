@@ -226,6 +226,8 @@ Configure a Bearer authorization header with a token obtained from
 `place_order` requires an unexpired `confirmation_id` returned by `preview_order`.
 Orders over ₹2,000 also require explicit extra confirmation. The chat agent asks for
 confirmation before ordering and requires a second “yes” for high-value orders.
+The backend consumes each confirmation atomically with order creation, so concurrent
+REST and MCP submissions cannot place duplicate orders.
 
 ## Example MCP initialization
 
