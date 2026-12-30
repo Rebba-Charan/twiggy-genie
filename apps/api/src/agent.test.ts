@@ -7,15 +7,17 @@ import {
   matchesBiryaniRequest,
   normalizeHinglishMessage,
   parsePersistedAgentState,
+  quantityFromText,
   requestedMealPeriod,
   serializeAgentState,
   toHinglishReply,
 } from './agent.js';
 
 describe('biryani request matching', () => {
-  it('recognizes both common spellings of biryani', () => {
+  it('recognizes common spellings and plural requests', () => {
     expect(matchesBiryaniRequest('chicken biryani for two', 'Chicken Biryani')).toBe(true);
     expect(matchesBiryaniRequest('chicken biriyani for two', 'Chicken Biryani')).toBe(true);
+    expect(matchesBiryaniRequest('order 10 paneer biryanis', 'Paneer Biryani')).toBe(true);
   });
 
   it('does not substitute a vegetarian biryani for an explicit chicken request', () => {
@@ -30,6 +32,21 @@ describe('biryani request matching', () => {
 describe('requested dish terms', () => {
   it('normalizes common paneer spelling and keeps all requested items', () => {
     expect(extractDishTerms('order naan and panner')).toEqual(['naan', 'paneer']);
+    expect(extractDishTerms('order 10 paneer biryanis')).toEqual(['paneer', 'biryani']);
+  });
+});
+
+describe('requested quantities', () => {
+  it('parses larger explicit quantities without treating price limits as quantities', () => {
+    expect(quantityFromText('order 10 paneer biryanis for the office')).toBe(10);
+    expect(quantityFromText('chicken biryani for two')).toBe(2);
+    expect(quantityFromText('order spicy biryani under 300')).toBe(1);
+  });
+
+  it('rejects quantities above the cart limit instead of silently reducing them', () => {
+    expect(() => quantityFromText('order 51 paneer biryanis')).toThrow(
+      'Quantity must be between 1 and 50.',
+    );
   });
 });
 

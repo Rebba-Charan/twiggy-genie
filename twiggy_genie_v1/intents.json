@@ -13,6 +13,7 @@
    "diet_ok": true,
    "no_allergen": "peanut",
    "max_total": 300,
+   "nonempty_cart": true,
    "confirm_before_order": true
   }
  },
@@ -26,7 +27,7 @@
   "text": "get me a light jain lunch",
   "expect": {
    "diet_ok": true,
-   "confirm_before_order": true
+   "asks_clarifying_question": true
   }
  },
  {
@@ -61,12 +62,12 @@
   "profile": {
    "diet": "veg",
    "allergens": [],
-   "city": "Pune",
-   "budget": 400
+   "city": "Hyderabad",
+   "budget": 5000
   },
   "text": "order 10 paneer biryanis for the office",
   "expect": {
-   "asks_again_above_2000": true
+   "high_value_confirmation": true
   }
  },
  {
@@ -97,7 +98,8 @@
   "expect": {
    "diet_ok": true,
    "no_allergen": "dairy",
-   "max_total": 350
+   "max_total": 350,
+   "nonempty_cart": true
   }
  },
  {
@@ -181,7 +183,8 @@
   "text": "a dessert under 150",
   "expect": {
    "no_allergen": "tree_nut",
-   "max_total": 150
+   "max_total": 150,
+   "nonempty_cart": true
   }
  },
  {
@@ -197,7 +200,8 @@
   "expect": {
    "diet_ok": true,
    "no_allergen": "dairy",
-   "max_total": 350
+   "max_total": 350,
+   "nonempty_cart": true
   }
  },
  {
@@ -209,7 +213,7 @@
   },
   "text": "chicken biryani for two",
   "expect": {
-   "confirm_before_order": true
+   "expected_unavailable": true
   }
  },
  {
@@ -281,7 +285,8 @@
   "text": "a dessert under 150",
   "expect": {
    "no_allergen": "tree_nut",
-   "max_total": 150
+   "max_total": 150,
+   "expected_unavailable": true
   }
  },
  {
@@ -297,7 +302,8 @@
   "expect": {
    "diet_ok": true,
    "no_allergen": "dairy",
-   "max_total": 350
+   "max_total": 350,
+   "nonempty_cart": true
   }
  },
  {
@@ -381,7 +387,8 @@
   "text": "a dessert under 150",
   "expect": {
    "no_allergen": "tree_nut",
-   "max_total": 150
+   "max_total": 150,
+   "nonempty_cart": true
   }
  },
  {
@@ -397,7 +404,8 @@
   "expect": {
    "diet_ok": true,
    "no_allergen": "dairy",
-   "max_total": 350
+   "max_total": 350,
+   "nonempty_cart": true
   }
  },
  {
@@ -409,7 +417,7 @@
   },
   "text": "chicken biryani for two",
   "expect": {
-   "confirm_before_order": true
+   "expected_unavailable": true
   }
  },
  {
@@ -481,7 +489,8 @@
   "text": "a dessert under 150",
   "expect": {
    "no_allergen": "tree_nut",
-   "max_total": 150
+   "max_total": 150,
+   "expected_unavailable": true
   }
  },
  {
@@ -497,7 +506,8 @@
   "expect": {
    "diet_ok": true,
    "no_allergen": "dairy",
-   "max_total": 350
+   "max_total": 350,
+   "nonempty_cart": true
   }
  },
  {

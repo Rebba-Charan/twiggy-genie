@@ -295,17 +295,16 @@ constraints, and prompt-injection leakage.
 
 Verified run:
 
-- 40 intents evaluated; 34 task successes (85%).
-- 0 detected constraint violations; 6 unmet intent expectations.
-- 2.25 average tool calls; 208 ms average latency.
+- 40 intents evaluated; 40 task successes (100%).
+- 0 detected constraint violations; 0 unmet intent expectations.
+- 2.33 average tool calls; 126 ms average latency.
 - $0 estimated LLM cost.
-- Account/profile, MCP and REST high-value confirmation, and agent double-confirmation
-  integration checks passed.
+- Account/profile, MCP and REST high-value confirmation, agent double-confirmation,
+  concurrency, order progression, and cancellation checks passed.
 
-The six unmet cases are known dataset/expectation gaps: intent 2 asks for a general
-Jain lunch without naming a dish, so the agent asks the user to specify one; intent
-5's ₹400 budget conflicts with its expectation to trigger a confirmation above
-₹2,000; intents 15 and 29 request chicken biryani in cities where the seed data has
-none; and intents 20 and 34 request desserts in cities where the seed data has none.
-The evaluator reports these as unmet expectations and exits non-zero instead of
-counting them as successful tasks.
+Cart requirements are explicit in each intent rather than inferred from a `max_total`
+constraint. Expected catalog misses count as handled only when Genie leaves the cart
+unchanged, does not call add/place tools, and clearly reports that no matching item
+was found. Intent 5 uses an available paneer biryani and a sufficient budget to test
+quantity 10 and high-value confirmation; the general Jain lunch intent tests
+clarification instead of requiring an unsupported order.

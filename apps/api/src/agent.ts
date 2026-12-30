@@ -130,16 +130,33 @@ export async function callMcpTool(
   }
 }
 
-function quantityFromText(message: string): number {
-  const match = message.match(/\b(two|2|three|3|four|4|five|5)\b/i);
-  if (!match) return 1;
-  return match[1].toLowerCase() === 'two' || match[1] === '2'
-    ? 2
-    : match[1].toLowerCase() === 'three' || match[1] === '3'
-      ? 3
-      : match[1].toLowerCase() === 'four' || match[1] === '4'
-        ? 4
-        : 5;
+export function quantityFromText(message: string): number {
+  const quantities =
+    '(\\d+|one|two|three|four|five|six|seven|eight|nine|ten)';
+  const match = new RegExp(
+    `\\b(?:make it|for|order|add)\\s+${quantities}\\b|^\\s*${quantities}\\b`,
+    'i',
+  ).exec(message);
+  const value = match?.[1] ?? match?.[2];
+  if (!value) return 1;
+
+  const words: Record<string, number> = {
+    one: 1,
+    two: 2,
+    three: 3,
+    four: 4,
+    five: 5,
+    six: 6,
+    seven: 7,
+    eight: 8,
+    nine: 9,
+    ten: 10,
+  };
+  const quantity = /^\d+$/.test(value) ? Number(value) : words[value.toLowerCase()];
+  if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 50) {
+    throw new Error('Quantity must be between 1 and 50.');
+  }
+  return quantity;
 }
 
 function cuisineFromText(message: string): string | undefined {
@@ -201,7 +218,7 @@ export function extractDishTerms(message: string): string[] {
     [/\bdosa\b/i, 'dosa'],
     [/\bchicken\b/i, 'chicken'],
     [/\bmutton\b/i, 'mutton'],
-    [/\bbir(?:i)?yani\b/i, 'biryani'],
+    [/\bbir(?:i)?yani(?:s)?\b/i, 'biryani'],
     [/\brice\b/i, 'rice'],
     [/\bchole\b/i, 'chole'],
     [/\bbhature\b/i, 'bhature'],
@@ -225,7 +242,7 @@ export function extractDishTerms(message: string): string[] {
 }
 
 export function matchesBiryaniRequest(request: string, dishName: string): boolean {
-  const biryaniPattern = /\bbir(?:i)?yani\b/i;
+  const biryaniPattern = /\bbir(?:i)?yani(?:s)?\b/i;
   if (!biryaniPattern.test(request) || !biryaniPattern.test(dishName)) return false;
   return !/\bchicken\b/i.test(request) || /\bchicken\b/i.test(dishName);
 }
@@ -366,6 +383,8 @@ async function processAgentMessageEnglish(
   const normalized = message.trim();
   const lower = normalized.toLowerCase();
   const dishTerms = extractDishTerms(normalized);
+  const explicitQuantityChange =
+    /make it\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\b/i.test(normalized);
   let cartChanged = false;
 
   if (
@@ -584,7 +603,7 @@ async function processAgentMessageEnglish(
     };
   }
 
-  if (/make it (two|2|three|3|four|4|five|5)/i.test(normalized) && state.lastDishId) {
+  if (explicitQuantityChange && state.lastDishId) {
     const quantity = quantityFromText(normalized);
     const edit = await callMcpTool(token, 'edit_cart', {
       dish_id: state.lastDishId,
@@ -592,7 +611,7 @@ async function processAgentMessageEnglish(
     });
     emitTool(edit.call);
     cartChanged = true;
-  } else if (/make it (two|2|three|3|four|4|five|5)/i.test(normalized)) {
+  } else if (explicitQuantityChange) {
     const cart = await callMcpTool(token, 'view_cart', {});
     emitTool(cart.call);
     const items = (cart.call.result as { items?: Array<Record<string, unknown>> }).items ?? [];
@@ -656,7 +675,7 @@ async function processAgentMessageEnglish(
       cartChanged = true;
     }
 
-    if (/\bbir(?:i)?yani\b/i.test(normalized)) {
+    if (/\bbir(?:i)?yani(?:s)?\b/i.test(normalized)) {
       const quantity = quantityFromText(normalized);
       const cuisine = 'Biryani';
       const search = await callMcpTool(token, 'search_restaurants', {

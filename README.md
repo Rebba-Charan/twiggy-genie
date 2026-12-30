@@ -276,7 +276,7 @@ $env:DATABASE_URL = "file:./dev.db"
 npm run dev:api
 ```
 
-Run at least 25 sample intents in a second terminal:
+Run all 40 sample intents in a second terminal:
 
 ```powershell
 npm run eval
@@ -291,31 +291,26 @@ Verified result:
 
 ```text
 Intents evaluated: 40
-Task success: 34/40
-Success rate: 85%
+Task success: 40/40
+Success rate: 100%
 Constraint violations: 0
-Unmet expected behaviors: 6
-Average tool calls: 2.25
-Average latency: 208 ms
+Unmet expected behaviors: 0
+Average tool calls: 2.33
+Average latency: 126 ms
 Estimated cost: $0
 ```
 
-The runner checks all 40 intents, reports unmet expectations separately from safety
-constraint violations, and exits non-zero while any sample expectation remains unmet.
-The remaining cases are:
+The runner checks explicit cart expectations instead of treating every `max_total`
+constraint as a requirement to add an item. Catalog-miss intents pass only when the
+cart stays empty, no add/place tool is called, and Genie explains that no matching
+item was found. It exits non-zero on unmet expectations or constraint violations.
 
-- Intent 5 expects a high-value confirmation, but its profile budget is ₹400, so the
-  sample cannot exercise an order over ₹2,000.
-- Intent 2 requests a general Jain lunch without naming a dish; Genie asks which dish
-  to search for rather than selecting one arbitrarily.
-- Intents 15 and 29 request chicken biryani in Delhi and Pune, where the supplied
-  dataset has no chicken biryani dishes.
-- Intents 20 and 34 request a dessert under ₹150 in Mumbai and Hyderabad. The supplied
-  dataset contains no dessert dishes for either city, so the agent must not fabricate
-  an available item.
-
-The account flow, high-value MCP/REST confirmation guards, and two-step agent confirmation
-checks all pass separately. The machine-readable report is in `apps/api/eval-results.json`.
+Intent 5 now uses a city and budget with paneer biryani available, and tests ordering
+10 items above ₹2,000. The agent recognizes plural “biryanis” and requests both
+confirmations before placement. The Jain lunch intent checks for clarification, while
+known unavailable chicken-biryani and dessert requests verify a safe no-match reply.
+The account, high-value MCP/REST, double-confirmation, concurrency, lifecycle, and
+cancellation checks all pass. The machine-readable report is in `apps/api/eval-results.json`.
 
 ## Dataset
 
