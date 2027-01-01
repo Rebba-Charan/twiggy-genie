@@ -62,6 +62,34 @@ npm run dev:web
 
 Open `http://127.0.0.1:5173`.
 
+## Optional local Ollama integration
+
+The chat agent can use an Ollama model for intent parsing and ambiguous requests. Ollama
+is optional: when `OLLAMA_MODEL` is not set, Genie uses the deterministic parser and no
+local model is needed.
+
+Ollama must run on the same machine as the API:
+
+```powershell
+ollama serve
+ollama pull qwen3:4b
+$env:OLLAMA_MODEL = "qwen3:4b"
+$env:OLLAMA_BASE_URL = "http://127.0.0.1:11434"
+npm run dev:api
+```
+
+The current verified local model is `qwen3:4b`. A cloud Ollama model and remote or
+credential-bearing Ollama endpoints are rejected. Ollama receives only the user's
+chat text and is instructed to return one structured intent. Its output can improve
+dish-term extraction or produce one clarifying question, but it cannot add to a cart,
+place an order, or bypass MCP/database guardrails.
+
+For a public Render deployment, leave `OLLAMA_MODEL` unset. Render cannot reach the
+Ollama process installed on a user's Windows computer. The deployed agent continues
+to use the deterministic parser. To expose Ollama on another computer or server,
+proxy it through a private HTTPS service and enable it explicitly; do not expose
+the Ollama API anonymously or as an unauthenticated public endpoint.
+
 ## Public demo deployment
 
 Live demo: [https://twiggy-genie-8kxe.onrender.com/](https://twiggy-genie-8kxe.onrender.com/)

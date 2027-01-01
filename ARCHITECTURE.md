@@ -116,6 +116,8 @@ MCP tool calls invoke the same Prisma-backed commerce state used by the REST API
   adding items automatically.
 - Normalizes common romanized and Hindi-script Hinglish requests and can return Hinglish
   replies.
+- Can optionally call a local Ollama model to extract structured dish, cuisine, and
+  price intent or produce one clarification question.
 - Persists conversational context per user while keeping the raw confirmation ID in
   process memory only.
 

@@ -2,6 +2,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
+import { interpretAgentIntent, type OllamaIntent } from './ollama.js';
 
 type ToolCall = {
   name: string;
@@ -379,13 +380,31 @@ async function processAgentMessageEnglish(
   message: string,
   emitTool: (call: ToolCall) => void,
   state: AgentState,
+  llmIntent?: OllamaIntent,
 ): Promise<{ reply: string; cartChanged: boolean }> {
   const normalized = message.trim();
   const lower = normalized.toLowerCase();
-  const dishTerms = extractDishTerms(normalized);
+  const llmDishTerms = (llmIntent?.dish_terms ?? []).flatMap((term) =>
+    term.split(/\s+/).map((part) => part.trim().toLowerCase()).filter(Boolean),
+  );
+  const dishTerms = [...new Set([
+    ...extractDishTerms(normalized),
+    ...llmDishTerms,
+  ])];
   const explicitQuantityChange =
     /make it\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\b/i.test(normalized);
   let cartChanged = false;
+
+  if (
+    llmIntent?.action === 'clarify' &&
+    llmIntent.clarification_question &&
+    !state.pendingPreview
+  ) {
+    return {
+      reply: llmIntent.clarification_question,
+      cartChanged: false,
+    };
+  }
 
   if (
     /^(yes|yep|confirm|place it|go ahead)\b/i.test(normalized) &&
@@ -740,12 +759,12 @@ async function processAgentMessageEnglish(
       !/cart|make it|swap|replace|switch/i.test(normalized) &&
       !/^(?:checkout|place(?: the)? order|order (?:it|my cart|the cart))$/i.test(normalized)
     ) {
-      const cuisine = cuisineFromText(normalized);
+      const cuisine = cuisineFromText(normalized) ?? llmIntent?.cuisine ?? undefined;
       if (cuisine) {
         const search = await callMcpTool(token, 'search_restaurants', { cuisine, max_eta: 60 });
         emitTool(search.call);
       } else {
-        const maxPrice = extractMaxPrice(normalized);
+        const maxPrice = llmIntent?.max_price ?? extractMaxPrice(normalized);
         const spicy = /\bspicy\b/i.test(normalized);
         const dessert = /\bdessert\b/i.test(normalized);
         if (!dishTerms.length && maxPrice === undefined && !spicy && !dessert) {
@@ -841,7 +860,23 @@ export async function processAgentMessage(
 ): Promise<{ reply: string; cartChanged: boolean }> {
   const normalized = normalizeHinglishMessage(message);
   const state = await loadAgentState(prisma, userId);
-  const result = await processAgentMessageEnglish(token, normalized, emitTool, state)
+  let llmIntent: OllamaIntent | undefined;
+  if (
+    process.env.OLLAMA_MODEL &&
+    !/^(?:yes|yep|confirm|place it|go ahead|no|cancel|don.?t place|stop)\b/i.test(normalized) &&
+    !/^(?:show|view|track|cancel)\b/i.test(normalized)
+  ) {
+    try {
+      llmIntent = await interpretAgentIntent(normalized);
+    } catch (error) {
+      console.warn(
+        `Optional Ollama intent interpretation failed; using deterministic Genie behavior: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+  }
+  const result = await processAgentMessageEnglish(token, normalized, emitTool, state, llmIntent)
     .finally(() => saveAgentState(prisma, userId, state));
   const responseLanguage = language ?? (isHinglishMessage(message) ? 'hinglish' : 'en');
   return responseLanguage === 'hinglish'

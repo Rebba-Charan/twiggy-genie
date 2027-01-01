@@ -12,6 +12,43 @@ import {
   serializeAgentState,
   toHinglishReply,
 } from './agent.js';
+import { parseOllamaIntentContent } from './ollama.js';
+
+describe('Ollama intent parsing', () => {
+  it('accepts a structured order intent', () => {
+    expect(parseOllamaIntentContent(JSON.stringify({
+      action: 'order',
+      dish_terms: ['paneer', 'biryani'],
+      cuisine: null,
+      max_price: null,
+      clarification_question: null,
+    }))).toEqual({
+      action: 'order',
+      dish_terms: ['paneer', 'biryani'],
+      cuisine: null,
+      max_price: null,
+      clarification_question: null,
+    });
+  });
+
+  it('rejects malformed and ambiguous clarification intents', () => {
+    expect(() => parseOllamaIntentContent('not-json')).toThrow('invalid JSON');
+    expect(() => parseOllamaIntentContent(JSON.stringify({
+      action: 'clarify',
+      dish_terms: [],
+      cuisine: null,
+      max_price: null,
+      clarification_question: 'Which dish should I add?',
+    }))).not.toThrow();
+    expect(() => parseOllamaIntentContent(JSON.stringify({
+      action: 'clarify',
+      dish_terms: [],
+      cuisine: null,
+      max_price: null,
+      clarification_question: null,
+    }))).toThrow('invalid chat intent');
+  });
+});
 
 describe('biryani request matching', () => {
   it('recognizes common spellings and plural requests', () => {
