@@ -21,6 +21,40 @@ body { margin: 0; min-width: 320px; min-height: 100vh; }
 button, input, select { font: inherit; }
 button { -webkit-tap-highlight-color: transparent; }
 
+.skip-link {
+  position: fixed;
+  left: 16px;
+  top: -80px;
+  z-index: 100;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: #103c30;
+  color: white;
+}
+.skip-link:focus { top: 16px; }
+.offline-banner {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  z-index: 90;
+  max-width: calc(100vw - 32px);
+  transform: translateX(-50%);
+  padding: 10px 16px;
+  border: 1px solid #a24f32;
+  border-radius: 10px;
+  background: #fff4ec;
+  color: #74321d;
+  box-shadow: 0 8px 24px rgba(70, 34, 20, 0.15);
+  text-align: center;
+}
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+a:focus-visible {
+  outline: 3px solid #ef8657;
+  outline-offset: 3px;
+}
+
 .app {
   min-height: 100vh;
   display: grid;

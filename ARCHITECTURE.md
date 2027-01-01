@@ -299,7 +299,7 @@ Verified run:
 
 - 40 intents evaluated; 40 task successes (100%).
 - 0 detected constraint violations; 0 unmet intent expectations.
-- 2.33 average tool calls; 126 ms average latency.
+- 2.33 average tool calls; 159 ms average latency.
 - $0 estimated LLM cost.
 - Account/profile, MCP and REST high-value confirmation, agent double-confirmation,
   concurrency, order progression, and cancellation checks passed.

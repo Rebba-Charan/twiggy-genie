@@ -66,10 +66,22 @@ function App() {
   const [voiceError, setVoiceError] = useState('');
   const [recording, setRecording] = useState(false);
   const [trackingError, setTrackingError] = useState('');
+  const [isOnline, setIsOnline] = useState(() => navigator.onLine);
   const messagesRef = useRef<HTMLDivElement>(null);
   const followMessagesRef = useRef(true);
   const lastOrderStatusesRef = useRef(new Map<string, string>());
   const voiceRecognitionRef = useRef<VoiceRecognition | null>(null);
+
+  useEffect(() => {
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
 
   function speak(text: string, language: ChatLanguage = responseLanguage) {
     if (!('speechSynthesis' in window)) {
@@ -405,7 +417,13 @@ function App() {
 
   return (
     <main className="app">
-      <section className="chat-shell">
+      <a className="skip-link" href="#main-content">Skip to main content</a>
+      {!isOnline && (
+        <div className="offline-banner" role="alert">
+          You are offline. Messages and order updates will resume when your connection returns.
+        </div>
+      )}
+      <section className="chat-shell" id="main-content">
         <header className="app-header">
           <div className="brand-lockup">
             <div className="brand-mark" aria-hidden="true">
@@ -655,6 +673,7 @@ function App() {
                 <input
                   value={draft}
                   onChange={(event) => setDraft(event.target.value)}
+                  aria-label="Message Genie"
                   placeholder={responseLanguage === 'hinglish' ||
                     responseLanguage === 'auto' && streamLanguage === 'hinglish'
                     ? 'Try: Mujhe paneer dosa chahiye'

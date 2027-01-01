@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { recordOllamaRequest } from './observability.js';
 
 const agentIntentSchema = z.object({
   action: z.enum(['order', 'suggest', 'search', 'clarify', 'other']),
@@ -82,30 +83,37 @@ export async function interpretAgentIntent(message: string): Promise<OllamaInten
   const config = localOllamaEndpoint();
   if (!config) return undefined;
 
-  const response = await fetch(config.endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model: config.model,
-      messages: [
-        { role: 'system', content: systemPrompt },
-        { role: 'user', content: message },
-      ],
-      stream: false,
-      format: 'json',
-      think: false,
-      options: { temperature: 0, num_predict: 192 },
-    }),
-    signal: AbortSignal.timeout(30_000),
-  });
-  if (!response.ok) {
-    throw new Error(`Ollama intent request failed with HTTP ${response.status}.`);
-  }
+  try {
+    const response = await fetch(config.endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: config.model,
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: message },
+        ],
+        stream: false,
+        format: 'json',
+        think: false,
+        options: { temperature: 0, num_predict: 192 },
+      }),
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!response.ok) {
+      throw new Error(`Ollama intent request failed with HTTP ${response.status}.`);
+    }
 
-  const responseBody = ollamaResponseSchema.safeParse(await response.json());
-  if (!responseBody.success) {
-    throw new Error('Ollama returned an invalid chat response.');
-  }
+    const responseBody = ollamaResponseSchema.safeParse(await response.json());
+    if (!responseBody.success) {
+      throw new Error('Ollama returned an invalid chat response.');
+    }
 
-  return parseOllamaIntentContent(responseBody.data.message.content);
+    const intent = parseOllamaIntentContent(responseBody.data.message.content);
+    recordOllamaRequest(true);
+    return intent;
+  } catch (error) {
+    recordOllamaRequest(false);
+    throw error;
+  }
 }

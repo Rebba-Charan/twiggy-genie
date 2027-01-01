@@ -7,6 +7,7 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run src --passWithNoTests",
+    "test:unit": "vitest run src --exclude src/eval.ts --passWithNoTests",
     "eval": "tsx src/eval.ts",
     "db:generate": "prisma generate",
     "db:push": "prisma db push",
@@ -14,7 +15,8 @@
   },
   "dependencies": {
     "@fastify/cors": "^11.4.3",
-    "@fastify/static": "^11.0.0",
+    "@fastify/helmet": "^13.2.1",
+    "@fastify/rate-limit": "^11.3.1",
     "@libsql/client": "^0.18.0",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@prisma/adapter-libsql": "^6.12.0",

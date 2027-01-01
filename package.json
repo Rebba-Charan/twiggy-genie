@@ -11,6 +11,8 @@
     "start": "node apps/api/dist/server.js",
     "build": "npm run build --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
+    "test:unit": "npm run test --workspaces --if-present",
+    "test:integration": "npm run eval",
     "eval": "npm run eval --workspace=@twiggy/api"
   }
 }

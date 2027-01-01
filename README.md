@@ -115,6 +115,22 @@ UI on one origin. Local development continues to use the existing SQLite file.
 `DATABASE_URL` remains the Prisma CLI/local development URL. No LLM API key is required.
 Voice input uses the browser's SpeechRecognition API; HTTPS is provided by Render.
 
+## Production security and observability
+
+- Fastify applies security headers and a one-minute global request limit.
+  Set `RATE_LIMIT_MAX` to tune the limit; the default is 180 requests per minute.
+- `/health` reports process liveness and `/ready` verifies database access. `/metrics`
+  reports uptime and lightweight request, chat, MCP, and Ollama counters.
+- Catalog restaurant and menu responses are cached in memory for 60 seconds. The cache
+  is process-local and never stores user tokens or checkout confirmations.
+- `POST /api/auth/rotate` creates a new bearer token and revokes the current token.
+- Chat and tracking streams are resilient to browser reconnect delays. The UI shows an
+  offline banner, has a skip-link, visible keyboard focus, reduced-motion support, and
+  an accessible voice composer.
+- Export Turso database backups regularly from the Turso dashboard and verify the
+  current schema after each deploy. Free-hosting operators should add an external uptime
+  monitor for `/health` and alerting for `/ready` or elevated `/metrics` error counts.
+
 ### Free-plan and maintenance notes
 
 - Render's free web service sleeps after 15 minutes without inbound traffic; the first
@@ -324,7 +340,7 @@ Success rate: 100%
 Constraint violations: 0
 Unmet expected behaviors: 0
 Average tool calls: 2.33
-Average latency: 126 ms
+Average latency: 159 ms
 Estimated cost: $0
 ```
 

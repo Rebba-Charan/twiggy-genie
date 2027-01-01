@@ -1,7 +1,10 @@
 import Fastify, { type FastifyRequest } from 'fastify';
-import fastifyStatic from '@fastify/static';
 import cors from '@fastify/cors';
+import helmet from '@fastify/helmet';
+import rateLimit from '@fastify/rate-limit';
 import path from 'node:path';
+import { existsSync } from 'node:fs';
+import { readFile, stat } from 'node:fs/promises';
 import { z } from 'zod';
 import { seedCatalog } from './seed.js';
 import { createPrismaClient, ensureTursoSchema } from './database.js';
@@ -17,15 +20,66 @@ import { processAgentMessage, toHinglishReply } from './agent.js';
 import { createToken, hashPassword, hashToken, verifyPassword } from './auth.js';
 import { placeOrder } from './orders.js';
 import { advanceDueOrders } from './order-worker.js';
+import { getCatalogCache, setCatalogCache } from './cache.js';
+import { getMetrics, recordChatRequest, recordMcpRequest, recordRequest } from './observability.js';
 
 const prisma = createPrismaClient();
 await ensureTursoSchema();
-const app = Fastify({ logger: true });
+const app = Fastify({ logger: true, bodyLimit: 1024 * 1024 });
 await app.register(cors, { origin: true });
+await app.register(helmet, {
+  crossOriginEmbedderPolicy: false,
+  contentSecurityPolicy: false,
+});
+await app.register(rateLimit, {
+  global: true,
+  max: Number(process.env.RATE_LIMIT_MAX ?? 180),
+  timeWindow: '1 minute',
+});
 if (process.env.SERVE_WEB === 'true' || process.env.NODE_ENV === 'production') {
-  await app.register(fastifyStatic, {
-    root: path.resolve(process.cwd(), 'apps/web/dist'),
-    prefix: '/',
+  const webDistRoot = existsSync(path.resolve(process.cwd(), 'apps/web/dist'))
+    ? path.resolve(process.cwd(), 'apps/web/dist')
+    : path.resolve(process.cwd(), '../web/dist');
+  const mimeTypes: Record<string, string> = {
+    '.html': 'text/html; charset=utf-8',
+    '.js': 'text/javascript; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.json': 'application/json; charset=utf-8',
+    '.svg': 'image/svg+xml',
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.webp': 'image/webp',
+    '.ico': 'image/x-icon',
+  };
+  app.get('/*', async (request, reply) => {
+    const relativePath = String((request.params as { '*': string })['*'] ?? '');
+    const requestedFile = path.resolve(webDistRoot, relativePath);
+    if (!requestedFile.startsWith(`${webDistRoot}${path.sep}`) && requestedFile !== webDistRoot) {
+      return reply.status(404).send({ error: 'Not found' });
+    }
+    const candidates = [
+      requestedFile,
+      ...(relativePath ? [] : [path.join(webDistRoot, 'index.html')]),
+    ];
+    for (const candidate of candidates) {
+      try {
+        const fileStat = await stat(candidate);
+        if (!fileStat.isFile()) continue;
+        const body = await readFile(candidate);
+        reply.type(mimeTypes[path.extname(candidate).toLowerCase()] ?? 'application/octet-stream');
+        return reply.send(body);
+      } catch {
+        // Try the SPA fallback.
+      }
+    }
+    const indexFile = path.join(webDistRoot, 'index.html');
+    try {
+      await stat(indexFile);
+      return reply.type('text/html; charset=utf-8').send(await readFile(indexFile));
+    } catch {
+      return reply.status(404).send({ error: 'Web build not found' });
+    }
   });
 }
 
@@ -125,7 +179,34 @@ app.setErrorHandler((error, _request, reply) => {
   });
 });
 
+app.addHook('onResponse', async (request, reply) => {
+  recordRequest(reply.statusCode, reply.elapsedTime);
+});
+
+app.addHook('onRequest', async (request, _reply) => {
+  if (request.url.startsWith('/api/chat')) recordChatRequest();
+  if (request.url === '/mcp') recordMcpRequest();
+});
+
 app.get('/health', async () => ({ status: 'ok' }));
+
+app.get('/ready', async (_request, reply) => {
+  try {
+    await prisma.user.count();
+    return reply.send({ status: 'ready' });
+  } catch (error) {
+    return reply.status(503).send({
+      status: 'not-ready',
+      error: error instanceof Error ? error.message : 'Database unavailable',
+    });
+  }
+});
+
+app.get('/metrics', async () => ({
+  uptime_seconds: Math.round(process.uptime()),
+  ollama_enabled: Boolean(process.env.OLLAMA_MODEL),
+  ...getMetrics(),
+}));
 
 app.post('/api/auth/signup', async (request, reply) => {
   const parsed = accountSchema.safeParse(request.body);
@@ -176,6 +257,16 @@ app.post('/api/auth/logout', async (request, reply) => {
     data: { tokenHash: hashToken(createToken()) },
   });
   return reply.status(204).send();
+});
+
+app.post('/api/auth/rotate', async (request, reply) => {
+  const user = await requireUser(request);
+  const token = createToken();
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { tokenHash: hashToken(token) },
+  });
+  return reply.send({ token });
 });
 
 app.get('/api/profile', async (request) => {
@@ -239,6 +330,19 @@ app.get('/api/restaurants', async (request) => {
     max_eta: z.coerce.number().positive().optional(),
   }).parse(request.query);
 
+  const cacheKey = JSON.stringify({
+    city: user.city,
+    address: user.address,
+    latitude: user.latitude,
+    longitude: user.longitude,
+    diet: query.diet ?? user.diet,
+    budget: user.budget,
+    allergens: user.allergens.map((entry) => entry.allergen).sort(),
+    query,
+  });
+  const cached = getCatalogCache<unknown[]>(`restaurants:${cacheKey}`);
+  if (cached) return cached;
+
   const destination = await destinationForUser(prisma, user.city, user.address, user.latitude, user.longitude);
   const restaurants = await prisma.restaurant.findMany({
     where: {
@@ -256,7 +360,7 @@ app.get('/api/restaurants', async (request) => {
   const userAllergens = new Set(user.allergens.map((entry) => entry.allergen));
   const budget = user.budget;
 
-  return restaurants
+  const result = restaurants
     .map((restaurant) => {
       const travel = haversineMinutes(
         restaurant.lat,
@@ -295,11 +399,20 @@ app.get('/api/restaurants', async (request) => {
       ...restaurant,
       description: sanitizeDescription(restaurant.description),
     }));
+  return setCatalogCache(`restaurants:${cacheKey}`, result);
 });
 
 app.get('/api/restaurants/:restaurantId/menu', async (request) => {
   const user = await requireUser(request);
   const params = z.object({ restaurantId: z.string() }).parse(request.params);
+  const cacheKey = JSON.stringify({
+    restaurantId: params.restaurantId,
+    diet: user.diet,
+    budget: user.budget,
+    allergens: user.allergens.map((entry) => entry.allergen).sort(),
+  });
+  const cached = getCatalogCache<unknown>(`menu:${cacheKey}`);
+  if (cached) return cached;
   const restaurant = await prisma.restaurant.findUnique({
     where: { id: params.restaurantId },
     include: { dishes: { include: { allergens: true }, orderBy: { rating: 'desc' } } },
@@ -310,7 +423,7 @@ app.get('/api/restaurants/:restaurantId/menu', async (request) => {
 
   const allergens = new Set(user.allergens.map((entry) => entry.allergen));
   const diet = user.diet as Diet;
-  return {
+  const result = {
     id: restaurant.id,
     name: restaurant.name,
     city: restaurant.city,
@@ -333,6 +446,7 @@ app.get('/api/restaurants/:restaurantId/menu', async (request) => {
         rating: dish.rating,
       })),
   };
+  return setCatalogCache(`menu:${cacheKey}`, result);
 });
 
 app.post('/api/cart/items', async (request, reply) => {
